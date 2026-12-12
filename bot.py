@@ -22,11 +22,16 @@ from db import (
 # الإعدادات
 # ============================================================
 
-API_KEY = ""
+API_KEY = (
+    'WFHIGs8VvN4IXWOIMJBRAjRVGYviS5005UNQJbOvP5t5mOeoZDtuQAeRByRTxfu8'
+)
 
-API_SECRET = ""
+API_SECRET = (
+    'FGKMYgMc9iI3VL1z6UhEzm1aGAk68aLMO3WxLapyhPnTrP6GjWeuahpXaE5LhKUs'
+)
 
-TELEGRAM_TOKEN = ""
+TELEGRAM_TOKEN =('8784722345:AAFY7gkzM1Zzsrjlb6zzu5ed5GM-k0QOCUs'
+)
 ADMIN_ID = 8993088092
 BINANCE_PAY_ID = '1124632840'
 
