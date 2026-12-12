@@ -22,16 +22,11 @@ from db import (
 # الإعدادات
 # ============================================================
 
-API_KEY = (
-    'WFHIGs8VvN4IXWOIMJBRAjRVGYviS5005UNQJbOvP5t5mOeoZDtuQAeRByRTxfu8'
-)
+API_KEY = ""
 
-API_SECRET = (
-    'FGKMYgMc9iI3VL1z6UhEzm1aGAk68aLMO3WxLapyhPnTrP6GjWeuahpXaE5LhKUs'
-)
+API_SECRET = ""
 
-TELEGRAM_TOKEN =('8784722345:AAFY7gkzM1Zzsrjlb6zzu5ed5GM-k0QOCUs'
-)
+TELEGRAM_TOKEN = ""
 ADMIN_ID = 8993088092
 BINANCE_PAY_ID = '1124632840'
 
@@ -87,244 +82,28 @@ def find_transaction(order_id):
 # ============================================================
 
 def main_menu(user_id):
-    keyboard = [
-        [InlineKeyboardButton("💳 دفع بينانس", callback_data="pay_binance")],
-        [InlineKeyboardButton("📸 حسابات انستا", callback_data="insta_accounts")],
-    ]
-    if user_id == ADMIN_ID:
-        keyboard.append([InlineKeyboardButton("🛠️ لوحة الأدمن", callback_data="admin_panel")])
-    return InlineKeyboardMarkup(keyboard)
-
-def main_menu_text(name, balance):
-    return (
-        f"👋 أهلاً {name}\n\n"
-        f"💰 رصيدك الحالي: `{balance} USDT`\n\n"
-        f"اختر من الأزرار أدناه:"
-    )
-
-# ============================================================
-# دوال البوت
-# ============================================================
+    return InlineKeyboardMarkup([[InlineKeyboardButton("شحن رصيدي", callback_data="pay_binance")]])
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    name = update.effective_user.full_name
-    balance = get_balance(user_id)
-
+    user = update.effective_user
+    context.user_data.pop('awaiting_amount', None)
     await update.message.reply_text(
-        main_menu_text(name, balance),
-        reply_markup=main_menu(user_id),
-        parse_mode="Markdown"
+        f"الاسم: {user.full_name}\nرصيدك: {get_balance(user.id)} USDT\nالآيدي: {user.id}",
+        reply_markup=main_menu(user.id)
     )
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    user_id = query.from_user.id
-    data = query.data
-
-    # ------- دفع بينانس -------
-    if data == "pay_binance":
-        await query.message.reply_text(
-            "💵 أرسل المبلغ الذي تريد شحنه (بالأرقام فقط).\nمثال: `5`",
-            parse_mode="Markdown"
-        )
+    if query.data == "pay_binance":
         context.user_data['awaiting_amount'] = True
-
-    # ------- قائمة الحسابات -------
-    elif data == "insta_accounts":
-        accounts = get_insta_accounts()
-        if not accounts:
-            await query.message.edit_text("📭 لا توجد حسابات متاحة حالياً.")
-            return
-
-        await query.message.edit_text("📸 **حسابات إنستغرام المتاحة:**")
-        for acc in accounts:
-            text = (
-                f"👤 **{acc['name']}**\n"
-                f"📝 {acc['description']}\n"
-                f"💰 السعر: `{acc['price']} USDT`"
-            )
-            keyboard = [[InlineKeyboardButton(
-                f"🛒 شراء — {acc['name']}",
-                callback_data=f"buy_insta_{acc['id']}"
-            )]]
-            await query.message.reply_text(
-                text,
-                reply_markup=InlineKeyboardMarkup(keyboard),
-                parse_mode="Markdown"
-            )
-
-        await query.message.reply_text(
-            "🔙 اضغط للرجوع.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 رجوع", callback_data="back_main")]])
-        )
-
-    # ------- شراء حساب -------
-    elif data.startswith("buy_insta_"):
-        acc_id = int(data.replace("buy_insta_", ""))
-        acc = get_insta_account_by_id(acc_id)
-        if not acc:
-            await query.message.reply_text("❌ الحساب غير موجود.")
-            return
-
-        balance = get_balance(user_id)
-        if balance < acc['price']:
-            await query.message.reply_text(
-                f"❌ رصيدك غير كافٍ.\nالمطلوب: `{acc['price']} USDT`\nرصيدك: `{balance} USDT`",
-                parse_mode="Markdown"
-            )
-            return
-
-        # خصم الرصيد وحذف الحساب
-        deduct_balance(user_id, acc['price'])
-        delete_insta_account(acc_id)
-        new_balance = get_balance(user_id)
-
-        # إرسال رسالة التسليم
-        await query.message.reply_text(
-            f"✅ **تم الشراء بنجاح**\n\n"
-            f"📦 **معلومات الحساب:**\n\n"
-            f"{acc['deliver_message']}\n\n"
-            f"💰 السعر: `{acc['price']} USDT`\n"
-            f"💳 رصيدك الجديد: `{new_balance} USDT`",
-            parse_mode="Markdown"
-        )
-
-        # إشعار الأدمن
-        try:
-            await context.bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    f"🛒 **بيع حساب**\n"
-                    f"المشتري: `{user_id}`\n"
-                    f"الحساب: `{acc['name']}`\n"
-                    f"السعر: `{acc['price']} USDT`"
-                ),
-                parse_mode="Markdown"
-            )
-        except Exception as e:
-            print(f"فشل إشعار الأدمن: {e}")
-
-    # ------- لوحة الأدمن -------
-    elif data == "admin_panel":
-        if user_id != ADMIN_ID:
-            await query.message.reply_text("❌ هذا الزر للأدمن فقط.")
-            return
-        text = "🛠️ **لوحة الأدمن**\n\nاختر:"
-        keyboard = [
-            [InlineKeyboardButton("➕ إضافة حساب إنستا", callback_data="admin_add_insta")],
-            [InlineKeyboardButton("📋 عرض الحسابات", callback_data="admin_list_insta")],
-            [InlineKeyboardButton("🔙 رجوع", callback_data="back_main")]
-        ]
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="Markdown")
-
-    elif data == "admin_add_insta":
-        if user_id != ADMIN_ID:
-            return
-        await query.message.reply_text(
-            "📝 **الخطوة 1/4**: أرسل **اسم الحساب** (سيظهر في الزر).\n"
-            "مثال: `حساب إنستا مميز`",
-            parse_mode="Markdown"
-        )
-        context.user_data['add_insta_step'] = 1
-        context.user_data['new_insta'] = {}
-
-    elif data == "admin_list_insta":
-        if user_id != ADMIN_ID:
-            return
-        accounts = get_insta_accounts()
-        if not accounts:
-            await query.message.edit_text(
-                "📭 لا توجد حسابات.",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 رجوع", callback_data="admin_panel")]])
-            )
-            return
-        text = "📋 **الحسابات المتاحة:**\n\n"
-        for acc in accounts:
-            text += f"🆔 `{acc['id']}` — `{acc['name']}` — {acc['price']} USDT\n"
-        keyboard = [[InlineKeyboardButton("🔙 رجوع", callback_data="admin_panel")]]
-        await query.message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="Markdown")
-
-    # ------- رجوع -------
-    elif data == "back_main":
-        name = query.from_user.full_name
-        balance = get_balance(user_id)
-        await query.message.edit_text(
-            main_menu_text(name, balance),
-            reply_markup=main_menu(user_id),
-            parse_mode="Markdown"
-        )
+        await query.message.reply_text("أرسل المبلغ الذي تريد شحنه (بالأرقام فقط).")
+    else:
+        await query.message.edit_reply_markup(reply_markup=main_menu(query.from_user.id))
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
     text = update.message.text.strip()
-
-    # ============================================================
-    # استقبال بيانات حساب إنستا من الأدمن (4 خطوات)
-    # ============================================================
-    if context.user_data.get('add_insta_step') and user_id == ADMIN_ID:
-        step = context.user_data['add_insta_step']
-        new_insta = context.user_data.get('new_insta', {})
-
-        if step == 1:
-            new_insta['name'] = text
-            context.user_data['new_insta'] = new_insta
-            context.user_data['add_insta_step'] = 2
-            await update.message.reply_text(
-                "📝 **الخطوة 2/4**: أرسل **وصف الحساب** (يظهر أسفل الاسم).\n"
-                "مثال: `حساب قديم 2015، متابعين 10k`",
-                parse_mode="Markdown"
-            )
-            return
-
-        elif step == 2:
-            new_insta['description'] = text
-            context.user_data['new_insta'] = new_insta
-            context.user_data['add_insta_step'] = 3
-            await update.message.reply_text(
-                "📝 **الخطوة 3/4**: أرسل **الرسالة التي ستُرسل للمشتري بعد البيع**.\n"
-                "هنا تضع معلومات الحساب كاملة (الإيميل، كلمة المرور، إلخ).",
-                parse_mode="Markdown"
-            )
-            return
-
-        elif step == 3:
-            new_insta['deliver_message'] = text
-            context.user_data['new_insta'] = new_insta
-            context.user_data['add_insta_step'] = 4
-            await update.message.reply_text(
-                "📝 **الخطوة 4/4**: أرسل **السعر** بالدولار (أرقام فقط).\n"
-                "مثال: `1.5`",
-                parse_mode="Markdown"
-            )
-            return
-
-        elif step == 4:
-            try:
-                price = float(text)
-                if price <= 0:
-                    raise ValueError
-            except ValueError:
-                await update.message.reply_text("⚠️ أرسل سعراً صحيحاً (أرقام فقط).")
-                return
-
-            add_insta_account(
-                new_insta['name'],
-                new_insta['description'],
-                new_insta['deliver_message'],
-                price
-            )
-            context.user_data['add_insta_step'] = None
-            context.user_data['new_insta'] = {}
-            await update.message.reply_text(
-                f"✅ **تم إضافة الحساب بنجاح**\n\n"
-                f"👤 الاسم: `{new_insta['name']}`\n"
-                f"📝 الوصف: `{new_insta['description']}`\n"
-                f"💰 السعر: `{price} USDT`",
-                parse_mode="Markdown"
-            )
-            return
 
     # ============================================================
     # انتظار مبلغ الشحن
@@ -356,7 +135,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         async with processing_lock:
             pending_amount = get_pending(user_id)
             if pending_amount is None:
-                await update.message.reply_text("⚠️ لم تحدد مبلغاً بعد. اضغط على زر دفع بينانس أولاً.")
+                await update.message.reply_text("⚠️ لم تحدد مبلغاً بعد. اضغط على زر شحن رصيدي أولاً.")
                 return
 
             msg = await update.message.reply_text("🔍 جاري التحقق...")
