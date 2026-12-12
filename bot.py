@@ -1,3 +1,5 @@
+from config import API_KEY, API_SECRET, TELEGRAM_TOKEN
+from html import escape
 import requests
 import time
 import hmac
@@ -22,16 +24,11 @@ from db import (
 # الإعدادات
 # ============================================================
 
-API_KEY = (
-    'WFHIGs8VvN4IXWOIMJBRAjRVGYviS5005UNQJbOvP5t5mOeoZDtuQAeRByRTxfu8'
-)
 
-API_SECRET = (
-    'FGKMYgMc9iI3VL1z6UhEzm1aGAk68aLMO3WxLapyhPnTrP6GjWeuahpXaE5LhKUs'
-)
 
-TELEGRAM_TOKEN =('8784722345:AAFY7gkzM1Zzsrjlb6zzu5ed5GM-k0QOCUs'
-)
+
+
+
 ADMIN_ID = 8993088092
 BINANCE_PAY_ID = '1124632840'
 
@@ -87,13 +84,14 @@ def find_transaction(order_id):
 # ============================================================
 
 def main_menu(user_id):
-    return InlineKeyboardMarkup([[InlineKeyboardButton("شحن رصيدي", callback_data="pay_binance")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("Deposit", callback_data="pay_binance")]])
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     context.user_data.pop('awaiting_amount', None)
     await update.message.reply_text(
-        f"الاسم: {user.full_name}\nرصيدك: {get_balance(user.id)} USDT\nالآيدي: {user.id}",
+        f"<b>Account Information</b>\n\n<b>Name:</b> {escape(user.full_name)}\n\n<b>Balance:</b> {get_balance(user.id)} USDT\n\n<b>User ID:</b> <code>{user.id}</code>",
+        parse_mode="HTML",
         reply_markup=main_menu(user.id)
     )
 
@@ -140,7 +138,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         async with processing_lock:
             pending_amount = get_pending(user_id)
             if pending_amount is None:
-                await update.message.reply_text("⚠️ لم تحدد مبلغاً بعد. اضغط على زر شحن رصيدي أولاً.")
+                await update.message.reply_text("⚠️ لم تحدد مبلغاً بعد. اضغط على زر Deposit أولاً.")
                 return
 
             msg = await update.message.reply_text("🔍 جاري التحقق...")
