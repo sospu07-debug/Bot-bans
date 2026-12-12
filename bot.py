@@ -90,7 +90,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     context.user_data.pop('awaiting_amount', None)
     await update.message.reply_text(
-        f"<b>Account Information</b>\n\n<b>Name:</b> {escape(user.full_name)}\n\n<b>Balance:</b> {get_balance(user.id)} USDT\n\n<b>User ID:</b> <code>{user.id}</code>",
+        f"أهلاً بك {escape(user.first_name)} في المتجر\n\nبيانات حسابك:\nالآيدي: {user.id}\nالرصيد: {get_balance(user.id):.2f} USDT\n\nنوفرلكم خدمات تلقائيه او يدويه ل جميع الاشتراكات والخدمات\nهدفنا هو راحتكم🤍\n\nاختر الخدمة المطلوبة من القائمة أدناه:",
         parse_mode="HTML",
         reply_markup=main_menu(user.id)
     )
