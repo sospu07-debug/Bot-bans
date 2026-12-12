@@ -1,5 +1,7 @@
 from config import API_KEY, API_SECRET, TELEGRAM_TOKEN
 from html import escape
+from db import get_client
+from telegram.error import RetryAfter, TelegramError
 import requests
 import time
 import hmac
@@ -84,10 +86,32 @@ def find_transaction(order_id):
 # ============================================================
 
 def main_menu(user_id):
-    return InlineKeyboardMarkup([[InlineKeyboardButton("Deposit", callback_data="pay_binance")]])
+    rows = [[InlineKeyboardButton("Deposit", callback_data="pay_binance")]]
+    if user_id == ADMIN_ID:
+        rows.append([InlineKeyboardButton("الأدمن", callback_data="admin_panel")])
+    return InlineKeyboardMarkup(rows)
+
+def register_user(user_id):
+    client = get_client()
+    try:
+        client.execute("INSERT OR IGNORE INTO users (user_id, balance) VALUES (?, 0)", [user_id])
+    finally:
+        client.close()
+
+def registered_users():
+    client = get_client()
+    try:
+        return [row[0] for row in client.execute("SELECT user_id FROM users").rows]
+    finally:
+        client.close()
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
+    if update.effective_chat.type != 'private':
+        return
+    register_user(user.id)
+    context.user_data.pop('broadcast_wait', None)
+    context.user_data.pop('broadcast_text', None)
     context.user_data.pop('awaiting_amount', None)
     await update.message.reply_text(
         f"أهلاً بك {escape(user.first_name)} في المتجر\n\nبيانات حسابك:\nالآيدي: {user.id}\nالرصيد: {get_balance(user.id):.2f} USDT\n\nنوفرلكم خدمات تلقائيه او يدويه ل جميع الاشتراكات والخدمات\nهدفنا هو راحتكم🤍\n\nاختر الخدمة المطلوبة من القائمة أدناه:",
@@ -98,6 +122,43 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
+    if query.data.startswith("admin_"):
+        if query.from_user.id != ADMIN_ID or query.message.chat.type != "private":
+            return
+        if query.data == "admin_panel":
+            context.user_data.pop("broadcast_wait", None)
+            context.user_data.pop("broadcast_text", None)
+            await query.message.reply_text(f"لوحة الأدمن\n\nعدد المستخدمين: {len(registered_users())}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("رسالة جماعية", callback_data="admin_broadcast")]]))
+        elif query.data == "admin_broadcast":
+            context.user_data.pop("awaiting_amount", None)
+            context.user_data.pop("broadcast_text", None)
+            context.user_data["broadcast_wait"] = True
+            await query.message.reply_text("أرسل نص الرسالة الجماعية.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data="admin_cancel")]]))
+        elif query.data == "admin_cancel":
+            context.user_data.pop("broadcast_wait", None)
+            context.user_data.pop("broadcast_text", None)
+            await query.message.reply_text("تم الإلغاء.")
+        elif query.data == "admin_send":
+            message = context.user_data.pop("broadcast_text", None)
+            if not message:
+                return
+            recipients = registered_users()
+            await query.message.reply_text("جاري الإرسال...")
+            sent = failed = 0
+            for uid in recipients:
+                try:
+                    try:
+                        await context.bot.send_message(chat_id=uid, text=message)
+                    except RetryAfter as e:
+                        delay = e.retry_after
+                        await asyncio.sleep((delay.total_seconds() if hasattr(delay, "total_seconds") else float(delay)) + 1)
+                        await context.bot.send_message(chat_id=uid, text=message)
+                    sent += 1
+                except TelegramError:
+                    failed += 1
+                await asyncio.sleep(0.06)
+            await query.message.reply_text(f"تم الإرسال: {sent}\nفشل الإرسال: {failed}")
+        return
     if query.data == "pay_binance":
         context.user_data['awaiting_amount'] = True
         await query.message.reply_text("أرسل المبلغ الذي تريد شحنه (بالأرقام فقط).")
@@ -106,7 +167,14 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
+    if update.effective_chat.type != 'private':
+        return
+    register_user(user_id)
     text = update.message.text.strip()
+    if user_id == ADMIN_ID and context.user_data.pop('broadcast_wait', False):
+        context.user_data['broadcast_text'] = text
+        await update.message.reply_text('معاينة الرسالة:\n\n' + text[:3900], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('تأكيد الإرسال', callback_data='admin_send'), InlineKeyboardButton('إلغاء', callback_data='admin_cancel')]]))
+        return
 
     # ============================================================
     # انتظار مبلغ الشحن
