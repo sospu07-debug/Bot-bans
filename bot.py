@@ -549,7 +549,7 @@ def admin_menu(uid):
         f"Admin Panel\n\nTotal Users: {count}"
     )
 
-        keyboard = InlineKeyboardMarkup([
+    keyboard = InlineKeyboardMarkup([
 
         [
             InlineKeyboardButton(
