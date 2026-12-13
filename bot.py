@@ -282,6 +282,13 @@ def main_menu(user_id):
         ]
     ]
 
+    rows.insert(1, [
+        InlineKeyboardButton(
+            tr(user_id, "حسابات ميديا", "Social Media Accounts"),
+            callback_data="media_accounts"
+        )
+    ])
+
     if user_id == ADMIN_ID:
 
         rows.append([
@@ -720,6 +727,33 @@ async def button_handler(
             reply_markup=main_menu(uid)
         )
 
+        return
+
+    if data == "media_accounts":
+        context.user_data.pop("awaiting_amount", None)
+        await query.message.edit_text(
+            tr(uid, "حسابات ميديا", "Social Media Accounts"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton(tr(uid, "واتس", "WhatsApp"), callback_data="media_whatsapp")],
+                [InlineKeyboardButton(tr(uid, "انستا", "Instagram"), callback_data="media_instagram")],
+                [InlineKeyboardButton(tr(uid, "تويتر", "Twitter"), callback_data="media_twitter")],
+                [InlineKeyboardButton(tr(uid, "رجوع", "Back"), callback_data="main_back")]
+            ])
+        )
+        return
+
+    if data in ("media_whatsapp", "media_instagram", "media_twitter"):
+        names = {
+            "media_whatsapp": ("واتس", "WhatsApp"),
+            "media_instagram": ("انستا", "Instagram"),
+            "media_twitter": ("تويتر", "Twitter")
+        }
+        await query.message.edit_text(
+            tr(uid, *names[data]) + "\n\n" + tr(uid, "قريباً", "Coming soon"),
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton(tr(uid, "رجوع", "Back"), callback_data="media_accounts")]
+            ])
+        )
         return
 
     if data.startswith("settings"):
