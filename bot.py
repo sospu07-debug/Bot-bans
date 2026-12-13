@@ -56,7 +56,7 @@ BASE_URL = "https://api.binance.com"
 
 TIME_WINDOW = 3 * 24 * 60 * 60 * 1000
 
-USD_TO_JOD = 0.709
+USD_TO_JOD = 0.65
 
 processing_lock = asyncio.Lock()
 
@@ -163,7 +163,7 @@ def display_amount(user_id, amount):
     if currency == "JOD":
         jod = amount * USD_TO_JOD
 
-        return f"{amount:.2f} USD ({jod:.2f} JOD)"
+        return f"{jod:.2f} JOD"
 
     return f"{amount:.2f} USD"
 
@@ -175,15 +175,8 @@ def display_balance(user_id):
     )
 
 
-def display_price(user_id, price_jod):
-    _, currency = get_preferences(user_id)
-
-    if currency == "USD":
-        price_usd = price_jod / USD_TO_JOD
-
-        return f"{price_usd:.2f} USD"
-
-    return f"{price_jod:.2f} JOD"
+def display_price(user_id, price_usd):
+    return display_amount(user_id, price_usd)
 
 
 # ============================================================
