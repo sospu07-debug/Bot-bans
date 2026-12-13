@@ -41,9 +41,20 @@ from db import (
     save_order,
     set_pending,
     get_pending,
-    clear_pending
+    clear_pending,
+    init_services_tables,
+    add_service,
+    list_services,
+    get_service,
+    create_service_order,
+    get_waiting_orders,
+    mark_order_delivered,
+    mark_order_expired,
+    get_last_uid,
+    set_last_uid,
 )
 
+from email_reader import fetch_latest_code, guess_imap_server
 
 # ============================================================
 # CONFIGURATION
@@ -57,7 +68,7 @@ BASE_URL = "https://api.binance.com"
 TIME_WINDOW = 3 * 24 * 60 * 60 * 1000
 
 USD_TO_JOD = 0.65
-
+CODE_WINDOW_SECONDS = 5 * 60
 processing_lock = asyncio.Lock()
 
 
@@ -177,7 +188,11 @@ def display_balance(user_id):
 
 def display_price(user_id, price_usd):
     return display_amount(user_id, price_usd)
-
+def format_remaining(seconds: int) -> str:
+    if seconds < 0:
+        seconds = 0
+    m, s = divmod(seconds, 60)
+    return f"{m:02d}:{s:02d}"
 
 # ============================================================
 # BINANCE
@@ -534,7 +549,21 @@ def admin_menu(uid):
         f"Admin Panel\n\nTotal Users: {count}"
     )
 
-    keyboard = InlineKeyboardMarkup([
+        keyboard = InlineKeyboardMarkup([
+
+        [
+            InlineKeyboardButton(
+                tr(uid, "➕ إضافة خدمة", "➕ Add Service"),
+                callback_data="admin_add_service"
+            )
+        ],
+
+        [
+            InlineKeyboardButton(
+                tr(uid, "📋 الخدمات", "📋 Services"),
+                callback_data="admin_list_services"
+            )
+        ],
 
         [
             InlineKeyboardButton(
@@ -542,7 +571,6 @@ def admin_menu(uid):
                 callback_data="admin_broadcast"
             )
         ],
-
         [
             InlineKeyboardButton(
                 tr(uid, "رجوع", "Back"),
@@ -564,16 +592,80 @@ async def handle_admin(query, context):
 
     data = query.data
 
-    if data == "admin_panel":
+        elif data == "admin_add_service":
 
         context.user_data.pop("broadcast_wait", None)
         context.user_data.pop("broadcast_text", None)
 
-        text, keyboard = admin_menu(uid)
+        context.user_data["add_service"] = {"step": "platform"}
+
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("واتساب", callback_data="as_platform_whatsapp")],
+            [InlineKeyboardButton("انستغرام", callback_data="as_platform_instagram")],
+            [InlineKeyboardButton("تويتر/X", callback_data="as_platform_twitter")],
+            [InlineKeyboardButton("إلغاء", callback_data="admin_panel")],
+        ])
 
         await query.message.edit_text(
-            text,
-            reply_markup=keyboard
+            "➕ إضافة خدمة جديدة\n\nاختر المنصة:",
+            reply_markup=kb
+        )
+
+    elif data.startswith("as_platform_"):
+
+        platform = data.replace("as_platform_", "")
+
+        context.user_data["add_service"] = {
+            "step": "link_method",
+            "platform": platform
+        }
+
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("عبر البريد الإلكتروني", callback_data="as_method_email")],
+            [InlineKeyboardButton("عبر قوقل (OAuth)", callback_data="as_method_google")],
+            [InlineKeyboardButton("إلغاء", callback_data="admin_panel")],
+        ])
+
+        await query.message.edit_text(
+            "اختر طريقة ربط الأكواد:",
+            reply_markup=kb
+        )
+
+    elif data.startswith("as_method_"):
+
+        method = data.replace("as_method_", "")
+        ctx = context.user_data.get("add_service") or {}
+        ctx["link_method"] = method
+        ctx["step"] = "email"
+        context.user_data["add_service"] = ctx
+
+        await query.message.edit_text(
+            "أرسل بريد الاستقبال (مثلاً: <code>myacc@gmail.com</code>):",
+            parse_mode="HTML"
+        )
+
+    elif data == "admin_list_services":
+
+        rows = list_services()
+
+        if not rows:
+            await query.message.edit_text(
+                "لا توجد خدمات مضافة بعد.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("رجوع", callback_data="admin_panel")]
+                ])
+            )
+            return
+
+        txt = "📋 الخدمات المضافة:\n\n"
+        for sid, platform, price, details in rows:
+            txt += f"#{sid} | {platform} | {price} USD | {(details or '')[:30]}\n"
+
+        await query.message.edit_text(
+            txt,
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("رجوع", callback_data="admin_panel")]
+            ])
         )
 
     elif data == "admin_broadcast":
@@ -743,16 +835,134 @@ async def button_handler(
         return
 
     if data in ("media_whatsapp", "media_instagram", "media_twitter"):
-        names = {
-            "media_whatsapp": ("واتس", "WhatsApp"),
-            "media_instagram": ("انستا", "Instagram"),
-            "media_twitter": ("تويتر", "Twitter")
-        }
-        await query.message.edit_text(
-            tr(uid, *names[data]) + "\n\n" + tr(uid, "قريباً", "Coming soon"),
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton(tr(uid, "رجوع", "Back"), callback_data="media_accounts")]
+        platform = data.replace("media_", "")
+        services = list_services(platform)
+
+        if not services:
+            await query.message.edit_text(
+                tr(uid, "لا توجد خدمات متاحة حالياً لهذه المنصة.",
+                   "No services available for this platform."),
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton(tr(uid, "رجوع", "Back"),
+                                          callback_data="media_accounts")]
+                ])
+            )
+            return
+
+        rows_kb = []
+        for sid, plat, price, details in services:
+            label = f"#{sid} | {price} USD | {(details or '')[:25]}"
+            rows_kb.append([
+                InlineKeyboardButton(label, callback_data=f"buy_svc_{sid}")
             ])
+        rows_kb.append([
+            InlineKeyboardButton(tr(uid, "رجوع", "Back"),
+                                 callback_data="media_accounts")
+        ])
+
+        await query.message.edit_text(
+            tr(uid, "اختر الخدمة المطلوبة:", "Choose a service:"),
+            reply_markup=InlineKeyboardMarkup(rows_kb)
+        )
+        return
+            if data.startswith("buy_svc_"):
+        sid = int(data.replace("buy_svc_", ""))
+        svc = get_service(sid)
+
+        if not svc:
+            await query.answer(
+                tr(uid, "الخدمة غير متاحة.", "Service unavailable."),
+                show_alert=True
+            )
+            return
+
+        _sid, platform, price, details, _email_addr = svc
+        balance = get_balance(uid)
+
+        text = tr(
+            uid,
+            f"🛍 <b>تأكيد الشراء</b>\n\n"
+            f"المنصة: {platform}\n"
+            f"السعر: {price} USD\n"
+            f"رصيدك: {balance:.2f} USD\n\n"
+            f"<b>التفاصيل:</b>\n{details}",
+            f"🛍 <b>Confirm purchase</b>\n\n"
+            f"Platform: {platform}\n"
+            f"Price: {price} USD\n"
+            f"Balance: {balance:.2f} USD\n\n"
+            f"<b>Details:</b>\n{details}"
+        )
+
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton(
+                tr(uid, "✅ شراء الآن", "✅ Buy now"),
+                callback_data=f"confirm_buy_{sid}"
+            )],
+            [InlineKeyboardButton(
+                tr(uid, "رجوع", "Back"),
+                callback_data=f"media_{platform}"
+            )],
+        ])
+
+        await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+        return
+
+    if data.startswith("confirm_buy_"):
+        sid = int(data.replace("confirm_buy_", ""))
+        svc = get_service(sid)
+
+        if not svc:
+            await query.answer(
+                tr(uid, "الخدمة غير متاحة.", "Service unavailable."),
+                show_alert=True
+            )
+            return
+
+        _sid, platform, price, details, _email_addr = svc
+        price = float(price)
+        balance = get_balance(uid)
+
+        if balance < price:
+            await query.answer(
+                tr(uid,
+                   f"رصيدك غير كافٍ. تحتاج {price - balance:.2f} USD إضافية.",
+                   f"Insufficient balance. Need {price - balance:.2f} USD more."),
+                show_alert=True
+            )
+            return
+
+        # خصم الرصيد
+        client = get_client()
+        try:
+            client.execute(
+                "UPDATE users SET balance = balance - ? WHERE user_id=?",
+                [price, uid]
+            )
+        finally:
+            client.close()
+
+        now = int(time.time())
+        deadline = now + CODE_WINDOW_SECONDS
+
+        # إنشاء الطلب
+        create_service_order(
+            uid, sid, deadline,
+            query.message.message_id, query.message.chat_id
+        )
+
+        await query.message.edit_text(
+            tr(
+                uid,
+                f"⏳ <b>تم إنشاء الطلب</b>\n\n"
+                f"يرجى الانتظار حتى وصول الكود...\n"
+                f"سيتم إشعارك تلقائياً عند وصوله.\n\n"
+                f"⏱ الوقت المتبقي: <b>{format_remaining(CODE_WINDOW_SECONDS)}</b>",
+                f"⏳ <b>Order created</b>\n\n"
+                f"Please wait for the code...\n"
+                f"You will be notified automatically.\n\n"
+                f"⏱ Time left: <b>{format_remaining(CODE_WINDOW_SECONDS)}</b>"
+            ),
+            parse_mode="HTML"
         )
         return
 
@@ -818,8 +1028,87 @@ async def handle_message(
 
     register_user(uid)
 
-    text = update.message.text.strip()
+        text = update.message.text.strip()
 
+    # ========================================================
+    # ADMIN ADD SERVICE FLOW
+    # ========================================================
+    as_ctx = context.user_data.get("add_service")
+
+    if uid == ADMIN_ID and as_ctx:
+        step = as_ctx.get("step")
+
+        if step == "email":
+            if "@" not in text:
+                await update.message.reply_text("❌ بريد غير صالح.")
+                return
+            as_ctx["email"] = text
+            as_ctx["imap_server"] = guess_imap_server(text)
+            as_ctx["step"] = "password"
+            context.user_data["add_service"] = as_ctx
+            await update.message.reply_text(
+                "🔑 أرسل كلمة سر التطبيق (App Password):\n\n"
+                "⚠️ ليست كلمة سر البريد العادية.\n"
+                "لـ Gmail: حسابك → الأمان → كلمات مرور التطبيقات."
+            )
+            return
+
+        if step == "password":
+            if len(text) < 8:
+                await update.message.reply_text("❌ كلمة السر قصيرة جداً.")
+                return
+            as_ctx["app_password"] = text
+            as_ctx["step"] = "price"
+            context.user_data["add_service"] = as_ctx
+            await update.message.reply_text("💵 أرسل سعر المنتج بالدولار (USD):")
+            return
+
+        if step == "price":
+            try:
+                price_val = float(text)
+                if price_val <= 0:
+                    raise ValueError
+            except ValueError:
+                await update.message.reply_text("❌ سعر غير صالح.")
+                return
+            as_ctx["price"] = price_val
+            as_ctx["step"] = "details"
+            context.user_data["add_service"] = as_ctx
+            await update.message.reply_text(
+                "📝 أرسل تفاصيل المنتج (ستظهر للمستخدم قبل الشراء):"
+            )
+            return
+
+        if step == "details":
+            as_ctx["details"] = text
+
+            add_service(
+                as_ctx["platform"],
+                as_ctx["link_method"],
+                as_ctx["email"],
+                as_ctx["app_password"],
+                as_ctx["imap_server"],
+                as_ctx["price"],
+                as_ctx["details"],
+            )
+
+            context.user_data.pop("add_service", None)
+
+            await update.message.reply_text(
+                "✅ تم حفظ الخدمة بنجاح!\n\n"
+                f"المنصة: {as_ctx['platform']}\n"
+                f"البريد: {as_ctx['email']}\n"
+                f"السعر: {as_ctx['price']} USD\n"
+                f"التفاصيل: {as_ctx['details'][:100]}",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("رجوع", callback_data="admin_panel")]
+                ])
+            )
+            return
+
+    # ========================================================
+    # BROADCAST MESSAGE
+    # ========================================================
     # ========================================================
     # BROADCAST MESSAGE
     # ========================================================
@@ -1164,7 +1453,109 @@ async def handle_message(
 
         return
 
+# ============================================================
+# BACKGROUND JOB: CHECK CODES EVERY 5 SECONDS
+# ============================================================
+async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
 
+    orders = get_waiting_orders()
+
+    if not orders:
+        return
+
+    now = int(time.time())
+
+    for (order_id, user_id, service_id, deadline,
+         wait_msg_id, wait_chat_id,
+         email_addr, app_password, imap_server,
+         platform, details) in orders:
+
+        # ---------- انتهى الوقت ----------
+        if now >= deadline:
+
+            mark_order_expired(order_id)
+
+            # إرجاع الرصيد
+            svc = get_service(service_id)
+            if svc:
+                _sid, _plat, price_refund, _det, _em = svc
+                add_balance(user_id, float(price_refund))
+
+            try:
+                await context.bot.send_message(
+                    user_id,
+                    "⏰ <b>انتهى وقت الانتظار</b>\n\n"
+                    "لم يتم استلام الكود خلال 5 دقائق.\n"
+                    "تم إرجاع المبلغ لرصيدك تلقائياً.",
+                    parse_mode="HTML"
+                )
+            except TelegramError:
+                pass
+            continue
+
+        # ---------- تحديث العداد ----------
+        if wait_msg_id and wait_chat_id:
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=wait_chat_id,
+                    message_id=wait_msg_id,
+                    text=(
+                        f"⏳ <b>في انتظار وصول الكود...</b>\n\n"
+                        f"الخدمة: {platform}\n"
+                        f"⏱ الوقت المتبقي: "
+                        f"<b>{format_remaining(deadline - now)}</b>"
+                    ),
+                    parse_mode="HTML"
+                )
+            except TelegramError:
+                pass
+
+        # ---------- جلب الكود ----------
+        latest = await asyncio.to_thread(
+            fetch_latest_code,
+            imap_server, email_addr, app_password,
+            CODE_WINDOW_SECONDS
+        )
+
+        if not latest:
+            continue
+
+        last_uid = get_last_uid(service_id)
+
+        if last_uid == latest["uid"]:
+            continue
+
+        set_last_uid(service_id, latest["uid"])
+        mark_order_delivered(order_id, latest["code"])
+
+        # ---------- إرسال للمستخدم ----------
+        try:
+            await context.bot.send_message(
+                user_id,
+                f"✅ <b>تم استلام الكود!</b>\n\n"
+                f"الخدمة: {platform}\n"
+                f"الكود: <code>{latest['code']}</code>\n\n"
+                f"<i>{(latest['snippet'] or '')[:200]}</i>\n\n"
+                f"الصق الكود في التطبيق فوراً.",
+                parse_mode="HTML"
+            )
+        except TelegramError:
+            pass
+
+        # ---------- إشعار الأدمن ----------
+        try:
+            await context.bot.send_message(
+                ADMIN_ID,
+                f"🛒 <b>عملية بيع جديدة</b>\n\n"
+                f"المستخدم: <code>{user_id}</code>\n"
+                f"الخدمة: {platform}\n"
+                f"البريد: <code>{email_addr}</code>\n"
+                f"الكود: <code>{latest['code']}</code>\n"
+                f"الطلب: #{order_id}",
+                parse_mode="HTML"
+            )
+        except TelegramError:
+            pass
 # ============================================================
 # RUN BOT
 # ============================================================
@@ -1191,6 +1582,7 @@ def main():
 
     init_db()
     init_preferences()
+    init_services_tables()
 
     app = (
         Application.builder()
@@ -1212,7 +1604,12 @@ def main():
             handle_message
         )
     )
-
+    if app.job_queue:
+        app.job_queue.run_repeating(
+            check_services_codes,
+            interval=5,
+            first=10
+        )
     print("Bot is running...")
 
     app.add_error_handler(error_handler)
