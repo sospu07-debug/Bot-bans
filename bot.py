@@ -1,3 +1,7 @@
+import os
+from threading import Thread
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from telegram.error import BadRequest
 
 from config import API_KEY, API_SECRET, TELEGRAM_TOKEN
 from html import escape
@@ -1138,6 +1142,24 @@ async def handle_message(
 # RUN BOT
 # ============================================================
 
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        pass
+
+def run_server():
+    HTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), HealthHandler).serve_forever()
+
+async def error_handler(update, context):
+    if isinstance(context.error, BadRequest) and "message is not modified" in str(context.error).lower():
+        return
+    import logging
+    logging.getLogger(__name__).error("Update failed", exc_info=context.error)
+
 def main():
 
     init_db()
@@ -1166,6 +1188,8 @@ def main():
 
     print("Bot is running...")
 
+    app.add_error_handler(error_handler)
+    Thread(target=run_server, daemon=True).start()
     app.run_polling()
 
 
