@@ -78,7 +78,6 @@ processing_lock = asyncio.Lock()
 
 def init_preferences():
     client = get_client()
-
     try:
         client.execute("""
             CREATE TABLE IF NOT EXISTS user_preferences (
@@ -93,7 +92,6 @@ def init_preferences():
 
 def register_user(user_id):
     client = get_client()
-
     try:
         client.execute("""
             INSERT OR IGNORE INTO users
@@ -106,21 +104,17 @@ def register_user(user_id):
 
 def registered_users():
     client = get_client()
-
     try:
         result = client.execute(
             "SELECT user_id FROM users"
         )
-
         return [row[0] for row in result.rows]
-
     finally:
         client.close()
 
 
 def get_preferences(user_id):
     client = get_client()
-
     try:
         result = client.execute("""
             SELECT lang, currency
@@ -132,26 +126,21 @@ def get_preferences(user_id):
             return tuple(result.rows[0])
 
         return "ar", "USD"
-
     finally:
         client.close()
 
 
 def save_preferences(user_id, lang, currency):
     client = get_client()
-
     try:
         client.execute("""
             INSERT INTO user_preferences
             (user_id, lang, currency)
             VALUES (?, ?, ?)
-
             ON CONFLICT(user_id) DO UPDATE SET
                 lang = excluded.lang,
                 currency = excluded.currency
-
         """, [user_id, lang, currency])
-
     finally:
         client.close()
 
@@ -162,18 +151,15 @@ def save_preferences(user_id, lang, currency):
 
 def tr(user_id, ar, en):
     lang, _ = get_preferences(user_id)
-
     return en if lang == "en" else ar
 
 
 def display_amount(user_id, amount):
     _, currency = get_preferences(user_id)
-
     amount = float(amount)
 
     if currency == "JOD":
         jod = amount * USD_TO_JOD
-
         return f"{jod:.2f} JOD"
 
     return f"{amount:.2f} USD"
@@ -188,11 +174,14 @@ def display_balance(user_id):
 
 def display_price(user_id, price_usd):
     return display_amount(user_id, price_usd)
+
+
 def format_remaining(seconds: int) -> str:
     if seconds < 0:
         seconds = 0
     m, s = divmod(seconds, 60)
     return f"{m:02d}:{s:02d}"
+
 
 # ============================================================
 # BINANCE
@@ -248,7 +237,6 @@ def find_transaction(order_id):
         transactions = result.get("data", [])
 
         for transaction in transactions:
-
             transaction_order_id = str(
                 transaction.get("orderId", "")
             ).strip()
@@ -281,7 +269,6 @@ def find_transaction(order_id):
 # ============================================================
 
 def main_menu(user_id):
-
     rows = [
         [
             InlineKeyboardButton(
@@ -305,7 +292,6 @@ def main_menu(user_id):
     ])
 
     if user_id == ADMIN_ID:
-
         rows.append([
             InlineKeyboardButton(
                 tr(user_id, "الأدمن", "Admin"),
@@ -317,16 +303,12 @@ def main_menu(user_id):
 
 
 def profile_text(user):
-
     uid = user.id
-
     name = escape(user.first_name or "User")
-
     balance = display_balance(uid)
 
     return tr(
         uid,
-
         f"أهلاً بك {name} في المتجر\n\n"
         f"بيانات حسابك:\n"
         f"الآيدي: <code>{uid}</code>\n"
@@ -335,7 +317,6 @@ def profile_text(user):
         f"ل جميع الاشتراكات والخدمات\n"
         f"هدفنا هو راحتكم🤍\n\n"
         f"اختر الخدمة المطلوبة من القائمة أدناه:",
-
         f"Welcome {name} to the store\n\n"
         f"Account Information:\n"
         f"User ID: <code>{uid}</code>\n"
@@ -351,12 +332,10 @@ async def start(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     if update.effective_chat.type != "private":
         return
 
     user = update.effective_user
-
     register_user(user.id)
 
     context.user_data.pop("awaiting_amount", None)
@@ -375,7 +354,6 @@ async def start(
 # ============================================================
 
 def settings_menu(user_id):
-
     lang, currency = get_preferences(user_id)
 
     language_name = (
@@ -392,97 +370,73 @@ def settings_menu(user_id):
 
     text = tr(
         user_id,
-
         f"الإعدادات\n\n"
         f"اللغة الحالية: {language_name}\n\n"
         f"العملة الحالية: {currency_name}",
-
         f"Settings\n\n"
         f"Current Language: {language_name}\n\n"
         f"Current Currency: {currency_name}"
     )
 
     keyboard = InlineKeyboardMarkup([
-
         [
             InlineKeyboardButton(
-                tr(
-                    user_id,
-                    "تغيير اللغة",
-                    "Change Language"
-                ),
+                tr(user_id, "تغيير اللغة", "Change Language"),
                 callback_data="settings_lang"
             )
         ],
-
         [
             InlineKeyboardButton(
-                tr(
-                    user_id,
-                    "تغيير العملة",
-                    "Change Currency"
-                ),
+                tr(user_id, "تغيير العملة", "Change Currency"),
                 callback_data="settings_currency"
             )
         ],
-
         [
             InlineKeyboardButton(
                 tr(user_id, "رجوع", "Back"),
                 callback_data="main_back"
             )
         ]
-
     ])
 
     return text, keyboard
 
 
 async def handle_settings(query):
-
     uid = query.from_user.id
     data = query.data
-
     lang, currency = get_preferences(uid)
 
     if data == "settings_lang":
-
         keyboard = InlineKeyboardMarkup([
-
             [
                 InlineKeyboardButton(
                     "العربية" + (" ✓" if lang == "ar" else ""),
                     callback_data="settings_ar"
                 )
             ],
-
             [
                 InlineKeyboardButton(
                     "English" + (" ✓" if lang == "en" else ""),
                     callback_data="settings_en"
                 )
             ],
-
             [
                 InlineKeyboardButton(
                     tr(uid, "رجوع", "Back"),
                     callback_data="settings"
                 )
             ]
-
         ])
 
         await query.message.edit_text(
             tr(uid, "اختر اللغة المطلوبة", "Choose your language"),
             reply_markup=keyboard
         )
-
         return
 
     if data == "settings_currency":
-
         keyboard = InlineKeyboardMarkup([
-
             [
                 InlineKeyboardButton(
                     tr(uid, "الدولار USD", "US Dollar USD")
@@ -490,7 +444,6 @@ async def handle_settings(query):
                     callback_data="settings_USD"
                 )
             ],
-
             [
                 InlineKeyboardButton(
                     tr(uid, "الدينار JOD", "Jordanian Dinar JOD")
@@ -498,41 +451,31 @@ async def handle_settings(query):
                     callback_data="settings_JOD"
                 )
             ],
-
             [
                 InlineKeyboardButton(
                     tr(uid, "رجوع", "Back"),
                     callback_data="settings"
                 )
             ]
-
         ])
 
         await query.message.edit_text(
             tr(uid, "اختر العملة المطلوبة", "Choose your currency"),
             reply_markup=keyboard
         )
-
         return
 
     if data == "settings_ar":
         save_preferences(uid, "ar", currency)
-
     elif data == "settings_en":
         save_preferences(uid, "en", currency)
-
     elif data == "settings_USD":
         save_preferences(uid, lang, "USD")
-
     elif data == "settings_JOD":
         save_preferences(uid, lang, "JOD")
 
     text, keyboard = settings_menu(uid)
-
-    await query.message.edit_text(
-        text,
-        reply_markup=keyboard
-    )
+    await query.message.edit_text(text, reply_markup=keyboard)
 
 
 # ============================================================
@@ -540,7 +483,6 @@ async def handle_settings(query):
 # ============================================================
 
 def admin_menu(uid):
-
     count = len(registered_users())
 
     text = tr(
@@ -550,21 +492,18 @@ def admin_menu(uid):
     )
 
     keyboard = InlineKeyboardMarkup([
-
         [
             InlineKeyboardButton(
                 tr(uid, "➕ إضافة خدمة", "➕ Add Service"),
                 callback_data="admin_add_service"
             )
         ],
-
         [
             InlineKeyboardButton(
                 tr(uid, "📋 الخدمات", "📋 Services"),
                 callback_data="admin_list_services"
             )
         ],
-
         [
             InlineKeyboardButton(
                 tr(uid, "رسالة جماعية", "Broadcast"),
@@ -577,14 +516,12 @@ def admin_menu(uid):
                 callback_data="main_back"
             )
         ]
-
     ])
 
     return text, keyboard
 
 
 async def handle_admin(query, context):
-
     uid = query.from_user.id
 
     if uid != ADMIN_ID:
@@ -592,8 +529,14 @@ async def handle_admin(query, context):
 
     data = query.data
 
-        elif data == "admin_add_service":
+    if data == "admin_panel":
+        context.user_data.pop("broadcast_wait", None)
+        context.user_data.pop("broadcast_text", None)
 
+        text, keyboard = admin_menu(uid)
+        await query.message.edit_text(text, reply_markup=keyboard)
+
+    elif data == "admin_add_service":
         context.user_data.pop("broadcast_wait", None)
         context.user_data.pop("broadcast_text", None)
 
@@ -612,7 +555,6 @@ async def handle_admin(query, context):
         )
 
     elif data.startswith("as_platform_"):
-
         platform = data.replace("as_platform_", "")
 
         context.user_data["add_service"] = {
@@ -632,7 +574,6 @@ async def handle_admin(query, context):
         )
 
     elif data.startswith("as_method_"):
-
         method = data.replace("as_method_", "")
         ctx = context.user_data.get("add_service") or {}
         ctx["link_method"] = method
@@ -645,7 +586,6 @@ async def handle_admin(query, context):
         )
 
     elif data == "admin_list_services":
-
         rows = list_services()
 
         if not rows:
@@ -669,55 +609,37 @@ async def handle_admin(query, context):
         )
 
     elif data == "admin_broadcast":
-
         context.user_data.pop("awaiting_amount", None)
         context.user_data.pop("broadcast_text", None)
 
         context.user_data["broadcast_wait"] = True
 
         await query.message.edit_text(
-
-            tr(
-                uid,
-                "أرسل نص الرسالة الجماعية.",
-                "Send the broadcast message."
-            ),
-
+            tr(uid, "أرسل نص الرسالة الجماعية.", "Send the broadcast message."),
             reply_markup=InlineKeyboardMarkup([
-
                 [
                     InlineKeyboardButton(
                         tr(uid, "إلغاء", "Cancel"),
                         callback_data="admin_cancel"
                     )
                 ]
-
             ])
         )
 
     elif data == "admin_cancel":
-
         context.user_data.pop("broadcast_wait", None)
         context.user_data.pop("broadcast_text", None)
 
         text, keyboard = admin_menu(uid)
-
-        await query.message.edit_text(
-            text,
-            reply_markup=keyboard
-        )
+        await query.message.edit_text(text, reply_markup=keyboard)
 
     elif data == "admin_send":
-
-        message = context.user_data.pop(
-            "broadcast_text", None
-        )
+        message = context.user_data.pop("broadcast_text", None)
 
         if not message:
             return
 
         recipients = registered_users()
-
         status = await query.message.edit_text(
             tr(uid, "جاري الإرسال...", "Sending...")
         )
@@ -726,61 +648,46 @@ async def handle_admin(query, context):
         failed = 0
 
         for recipient in recipients:
-
             try:
-
                 try:
                     await context.bot.send_message(
                         chat_id=recipient,
                         text=message
                     )
-
                 except RetryAfter as error:
-
                     delay = error.retry_after
-
                     if hasattr(delay, "total_seconds"):
                         delay = delay.total_seconds()
-
                     await asyncio.sleep(float(delay) + 1)
-
                     await context.bot.send_message(
                         chat_id=recipient,
                         text=message
                     )
-
                 sent += 1
-
             except TelegramError:
                 failed += 1
 
             await asyncio.sleep(0.06)
 
         await status.edit_text(
-
             tr(
                 uid,
-
                 f"انتهى الإرسال\n\n"
                 f"عدد المستخدمين: {len(recipients)}\n"
                 f"تم الإرسال: {sent}\n"
                 f"فشل الإرسال: {failed}",
-
                 f"Broadcast Completed\n\n"
                 f"Total Users: {len(recipients)}\n"
                 f"Sent: {sent}\n"
                 f"Failed: {failed}"
             ),
-
             reply_markup=InlineKeyboardMarkup([
-
                 [
                     InlineKeyboardButton(
                         tr(uid, "رجوع", "Back"),
                         callback_data="admin_panel"
                     )
                 ]
-
             ])
         )
 
@@ -793,22 +700,17 @@ async def button_handler(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     query = update.callback_query
-
     await query.answer()
 
     if update.effective_chat.type != "private":
         return
 
     uid = query.from_user.id
-
     register_user(uid)
-
     data = query.data
 
     if data == "main_back":
-
         context.user_data.pop("awaiting_amount", None)
         context.user_data.pop("broadcast_wait", None)
         context.user_data.pop("broadcast_text", None)
@@ -818,7 +720,6 @@ async def button_handler(
             parse_mode="HTML",
             reply_markup=main_menu(uid)
         )
-
         return
 
     if data == "media_accounts":
@@ -865,7 +766,8 @@ async def button_handler(
             reply_markup=InlineKeyboardMarkup(rows_kb)
         )
         return
-            if data.startswith("buy_svc_"):
+
+    if data.startswith("buy_svc_"):
         sid = int(data.replace("buy_svc_", ""))
         svc = get_service(sid)
 
@@ -931,7 +833,6 @@ async def button_handler(
             )
             return
 
-        # خصم الرصيد
         client = get_client()
         try:
             client.execute(
@@ -944,7 +845,6 @@ async def button_handler(
         now = int(time.time())
         deadline = now + CODE_WINDOW_SECONDS
 
-        # إنشاء الطلب
         create_service_order(
             uid, sid, deadline,
             query.message.message_id, query.message.chat_id
@@ -967,47 +867,33 @@ async def button_handler(
         return
 
     if data.startswith("settings"):
-
         context.user_data.pop("awaiting_amount", None)
-
         await handle_settings(query)
-
         return
 
     if data.startswith("admin_"):
-
         await handle_admin(query, context)
-
         return
 
     if data == "pay_binance":
-
         context.user_data.pop("broadcast_wait", None)
         context.user_data.pop("broadcast_text", None)
 
         context.user_data["awaiting_amount"] = True
 
         await query.message.reply_text(
-
             tr(
                 uid,
-
-                "أرسل المبلغ الذي تريد شحنه "
-                "بالدولار USDT.",
-
-                "Enter the amount you want "
-                "to deposit in USDT."
+                "أرسل المبلغ الذي تريد شحنه بالدولار USDT.",
+                "Enter the amount you want to deposit in USDT."
             ),
-
             reply_markup=InlineKeyboardMarkup([
-
                 [
                     InlineKeyboardButton(
                         tr(uid, "إلغاء", "Cancel"),
                         callback_data="main_back"
                     )
                 ]
-
             ])
         )
 
@@ -1020,15 +906,12 @@ async def handle_message(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     if update.effective_chat.type != "private":
         return
 
     uid = update.effective_user.id
-
     register_user(uid)
-
-        text = update.message.text.strip()
+    text = update.message.text.strip()
 
     # ========================================================
     # ADMIN ADD SERVICE FLOW
@@ -1109,50 +992,35 @@ async def handle_message(
     # ========================================================
     # BROADCAST MESSAGE
     # ========================================================
-    # ========================================================
-    # BROADCAST MESSAGE
-    # ========================================================
 
     if uid == ADMIN_ID and context.user_data.get("broadcast_wait"):
-
         if not text:
             return
 
         context.user_data["broadcast_wait"] = False
-
         context.user_data["broadcast_text"] = text
 
         await update.message.reply_text(
-
             tr(
                 uid,
                 "معاينة الرسالة:\n\n",
                 "Message Preview:\n\n"
             ) + text[:3900],
-
             reply_markup=InlineKeyboardMarkup([
-
                 [
                     InlineKeyboardButton(
-                        tr(
-                            uid,
-                            "تأكيد الإرسال",
-                            "Confirm Broadcast"
-                        ),
+                        tr(uid, "تأكيد الإرسال", "Confirm Broadcast"),
                         callback_data="admin_send"
                     )
                 ],
-
                 [
                     InlineKeyboardButton(
                         tr(uid, "إلغاء", "Cancel"),
                         callback_data="admin_cancel"
                     )
                 ]
-
             ])
         )
-
         return
 
     # ========================================================
@@ -1160,44 +1028,29 @@ async def handle_message(
     # ========================================================
 
     if context.user_data.get("awaiting_amount"):
-
         try:
-
             amount = float(text)
-
             if not math.isfinite(amount) or amount <= 0:
                 raise ValueError
-
         except ValueError:
-
             await update.message.reply_text(
-                tr(
-                    uid,
-                    "أرسل مبلغاً صحيحاً.",
-                    "Enter a valid amount."
-                )
+                tr(uid, "أرسل مبلغاً صحيحاً.", "Enter a valid amount.")
             )
-
             return
 
         set_pending(uid, amount)
-
         context.user_data["awaiting_amount"] = False
-
         amount_display = display_amount(uid, amount)
 
         await update.message.reply_text(
-
             tr(
                 uid,
-
                 f"<b>في انتظار التحويل</b>\n\n"
                 f"المبلغ: {amount_display}\n"
                 f"المبلغ المطلوب للتحويل: {amount} USDT\n\n"
                 f"Binance Pay ID:\n"
                 f"<code>{BINANCE_PAY_ID}</code>\n\n"
                 f"بعد التحويل أرسل رقم المعاملة Order ID.",
-
                 f"<b>Waiting for Payment</b>\n\n"
                 f"Amount: {amount_display}\n"
                 f"Required transfer: {amount} USDT\n\n"
@@ -1205,10 +1058,8 @@ async def handle_message(
                 f"<code>{BINANCE_PAY_ID}</code>\n\n"
                 f"After payment, send the Order ID."
             ),
-
             parse_mode="HTML"
         )
-
         return
 
     # ========================================================
@@ -1216,22 +1067,13 @@ async def handle_message(
     # ========================================================
 
     if text.isdigit():
-
         async with processing_lock:
-
             pending_amount = get_pending(uid)
 
             if pending_amount is None:
-
                 await update.message.reply_text(
-
-                    tr(
-                        uid,
-                        "حدد مبلغ الشحن أولاً.",
-                        "Select a deposit amount first."
-                    )
+                    tr(uid, "حدد مبلغ الشحن أولاً.", "Select a deposit amount first.")
                 )
-
                 return
 
             msg = await update.message.reply_text(
@@ -1239,16 +1081,9 @@ async def handle_message(
             )
 
             if is_order_used(text):
-
                 await msg.edit_text(
-
-                    tr(
-                        uid,
-                        "رقم المعاملة مستخدم سابقاً.",
-                        "This Order ID has already been used."
-                    )
+                    tr(uid, "رقم المعاملة مستخدم سابقاً.", "This Order ID has already been used.")
                 )
-
                 return
 
             transaction, error = await asyncio.to_thread(
@@ -1257,207 +1092,112 @@ async def handle_message(
             )
 
             if error:
-
                 errors = {
-
-                    "expired": (
-                        "المعاملة قديمة.",
-                        "The transaction has expired."
-                    ),
-
-                    "not_found": (
-                        "لم يتم العثور على المعاملة.",
-                        "Transaction not found."
-                    ),
-
-                    "invalid": (
-                        "بيانات المعاملة غير مكتملة.",
-                        "Incomplete transaction data."
-                    ),
-
-                    "api_error": (
-                        "تعذر الاتصال بـ Binance.",
-                        "Unable to connect to Binance."
-                    )
+                    "expired": ("المعاملة قديمة.", "The transaction has expired."),
+                    "not_found": ("لم يتم العثور على المعاملة.", "Transaction not found."),
+                    "invalid": ("بيانات المعاملة غير مكتملة.", "Incomplete transaction data."),
+                    "api_error": ("تعذر الاتصال بـ Binance.", "Unable to connect to Binance.")
                 }
 
-                ar, en = errors.get(
-                    error,
-                    ("حدث خطأ.", "An error occurred.")
-                )
-
+                ar, en = errors.get(error, ("حدث خطأ.", "An error occurred."))
                 await msg.edit_text(tr(uid, ar, en))
-
                 return
 
-            tx_amount = float(
-                transaction.get("amount", 0)
-            )
+            tx_amount = float(transaction.get("amount", 0))
+            tx_currency = str(transaction.get("currency", "")).upper()
 
-            tx_currency = str(
-                transaction.get("currency", "")
-            ).upper()
-
-            # Accept positive USDT amounts only.
-            if (
-                tx_currency != "USDT"
-                or not math.isfinite(tx_amount)
-                or tx_amount <= 0
-            ):
-
+            if tx_currency != "USDT" or not math.isfinite(tx_amount) or tx_amount <= 0:
                 await msg.edit_text(
-
-                    tr(
-                        uid,
-                        "المعاملة ليست دفعة USDT صالحة.",
-                        "This is not a valid USDT payment."
-                    )
+                    tr(uid, "المعاملة ليست دفعة USDT صالحة.", "This is not a valid USDT payment.")
                 )
-
                 return
 
             if abs(tx_amount - pending_amount) >= 0.001:
-
                 await msg.edit_text(
-
                     tr(
                         uid,
-
                         f"المبلغ غير مطابق\n\n"
                         f"المطلوب: {pending_amount} USDT\n"
                         f"المدفوع: {tx_amount} USDT",
-
                         f"Amount Mismatch\n\n"
                         f"Required: {pending_amount} USDT\n"
                         f"Paid: {tx_amount} USDT"
                     )
                 )
-
                 return
 
-            # Save and credit together in a database batch.
             client = get_client()
-
             try:
-
-                client.batch([
-
-                    (
-                        """
-                        INSERT INTO used_orders
-                        (order_id, user_id, amount, used_at)
-                        VALUES (?, ?, ?, ?)
-                        """,
-
-                        [
-                            text,
-                            uid,
-                            tx_amount,
-                            int(time.time() * 1000)
-                        ]
-                    ),
-
-                    (
-                        """
-                        INSERT INTO users (user_id, balance)
-                        VALUES (?, ?)
-                        ON CONFLICT(user_id)
-                        DO UPDATE SET balance = balance + ?
-                        """,
-
-                        [uid, tx_amount, tx_amount]
-                    ),
-
-                    (
-                        """
-                        DELETE FROM pending_payments
-                        WHERE user_id = ?
-                        """,
-
-                        [uid]
-                    )
-
-                ])
-
-            except Exception:
-
-                await msg.edit_text(
-
-                    tr(
-                        uid,
-                        "تعذر تسجيل الدفعة. تواصل مع الأدمن.",
-                        "Unable to record payment. Contact admin."
-                    )
+                client.execute(
+                    "INSERT INTO used_orders (order_id, user_id, amount, used_at) VALUES (?, ?, ?, ?)",
+                    [text, uid, tx_amount, int(time.time() * 1000)]
                 )
-
+                client.execute(
+                    "INSERT INTO users (user_id, balance) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?",
+                    [uid, tx_amount, tx_amount]
+                )
+                client.execute(
+                    "DELETE FROM pending_payments WHERE user_id = ?",
+                    [uid]
+                )
+            except Exception:
+                await msg.edit_text(
+                    tr(uid, "تعذر تسجيل الدفعة. تواصل مع الأدمن.", "Unable to record payment. Contact admin.")
+                )
                 return
-
             finally:
                 client.close()
 
             balance = display_balance(uid)
-
             amount_display = display_amount(uid, tx_amount)
 
             await msg.edit_text(
-
                 tr(
                     uid,
-
                     f"<b>تم شحن رصيدك بنجاح</b>\n\n"
                     f"المبلغ: {amount_display}\n\n"
                     f"رصيدك الجديد: {balance}",
-
                     f"<b>Deposit Successful</b>\n\n"
                     f"Amount: {amount_display}\n\n"
                     f"New Balance: {balance}"
                 ),
-
                 parse_mode="HTML",
-
                 reply_markup=InlineKeyboardMarkup([
-
                     [
                         InlineKeyboardButton(
                             tr(uid, "رجوع", "Back"),
                             callback_data="main_back"
                         )
                     ]
-
                 ])
             )
 
             try:
-
                 await context.bot.send_message(
-
                     chat_id=ADMIN_ID,
-
                     text=tr(
                         ADMIN_ID,
-
                         f"عملية شحن جديدة\n\n"
                         f"المستخدم: {uid}\n"
                         f"المبلغ: {tx_amount} USDT\n"
                         f"رقم المعاملة: {text}",
-
                         f"New Deposit\n\n"
                         f"User ID: {uid}\n"
                         f"Amount: {tx_amount} USDT\n"
                         f"Order ID: {text}"
                     )
                 )
-
             except TelegramError:
                 pass
 
         return
 
+
 # ============================================================
 # BACKGROUND JOB: CHECK CODES EVERY 5 SECONDS
 # ============================================================
-async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
 
+async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
     orders = get_waiting_orders()
 
     if not orders:
@@ -1470,12 +1210,9 @@ async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
          email_addr, app_password, imap_server,
          platform, details) in orders:
 
-        # ---------- انتهى الوقت ----------
         if now >= deadline:
-
             mark_order_expired(order_id)
 
-            # إرجاع الرصيد
             svc = get_service(service_id)
             if svc:
                 _sid, _plat, price_refund, _det, _em = svc
@@ -1493,7 +1230,6 @@ async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
                 pass
             continue
 
-        # ---------- تحديث العداد ----------
         if wait_msg_id and wait_chat_id:
             try:
                 await context.bot.edit_message_text(
@@ -1510,7 +1246,6 @@ async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
             except TelegramError:
                 pass
 
-        # ---------- جلب الكود ----------
         latest = await asyncio.to_thread(
             fetch_latest_code,
             imap_server, email_addr, app_password,
@@ -1528,7 +1263,6 @@ async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
         set_last_uid(service_id, latest["uid"])
         mark_order_delivered(order_id, latest["code"])
 
-        # ---------- إرسال للمستخدم ----------
         try:
             await context.bot.send_message(
                 user_id,
@@ -1542,7 +1276,6 @@ async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
         except TelegramError:
             pass
 
-        # ---------- إشعار الأدمن ----------
         try:
             await context.bot.send_message(
                 ADMIN_ID,
@@ -1556,6 +1289,8 @@ async def check_services_codes(context: ContextTypes.DEFAULT_TYPE):
             )
         except TelegramError:
             pass
+
+
 # ============================================================
 # RUN BOT
 # ============================================================
@@ -1569,8 +1304,10 @@ class HealthHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+
 def run_server():
     HTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), HealthHandler).serve_forever()
+
 
 async def error_handler(update, context):
     if isinstance(context.error, BadRequest) and "message is not modified" in str(context.error).lower():
@@ -1578,8 +1315,8 @@ async def error_handler(update, context):
     import logging
     logging.getLogger(__name__).error("Update failed", exc_info=context.error)
 
-def main():
 
+def main():
     init_db()
     init_preferences()
     init_services_tables()
@@ -1604,12 +1341,14 @@ def main():
             handle_message
         )
     )
+
     if app.job_queue:
         app.job_queue.run_repeating(
             check_services_codes,
             interval=5,
             first=10
         )
+
     print("Bot is running...")
 
     app.add_error_handler(error_handler)
